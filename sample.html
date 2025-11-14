@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Photography Album — Single File Demo</title>
+
+  <!-- Tailwind CDN for quick styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- face-api.js (for face detection & embeddings) -->
+  <script defer src="https://unpkg.com/face-api.js@0.22.2/dist/face-api.min.js"></script>
+
+  <!-- QR Code generator -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    /* tiny polished touches */
+    .thumb { object-fit: cover; width:100%; height:100%; }
+    .blurred { filter: blur(6px) grayscale(40%); }
+    .confidence-badge { background: rgba(0,0,0,0.6); color:white; font-weight:600; padding:0.125rem 0.35rem; border-radius:0.35rem; font-size:0.75rem;}
+    .admin-tab, .customer-tab { display:none; }
+    .active-tab { display:block; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900 min-h-screen">
+
+  <div class="max-w-6xl mx-auto p-4">
+    <header class="flex items-center justify-between mb-6">
+      <h1 class="text-2xl font-bold">Photography Website — Single File Demo</h1>
+      <div class="text-sm text-gray-600">Client-side demo • Face recognition powered by face-api.js</div>
+    </header>
+
+    <nav class="mb-4">
+      <button id="tab-admin" class="px-3 py-1 rounded bg-blue-600 text-white mr-2">Admin</button>
+      <button id="tab-customer" class="px-3 py-1 rounded bg-indigo-600 text-white">Customer</button>
+    </nav>
+
+    <main class="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <!-- Left column: Admin -->
+      <section id="adminSection" class="admin-tab active-tab md:col-span-1 bg-white p-4 rounded shadow">
+        <h2 class="font-semibold mb-2">Admin — Events & Upload</h2>
+
+        <label class="block text-sm mb-1">Event name</label>
+        <input id="eventName" class="w-full mb-2 border rounded px-2 py-1" placeholder="e.g. Rajveer Wedding - 2025-11-20"/>
+
+        <label class="block text-sm mb-1">Create / select album</label>
+        <div class="flex gap-2 mb-3">
+          <input id="albumName" class="flex-1 border rounded px-2 py-1" placeholder="Album name (family A)"/>
+          <button id="createAlbumBtn" class="px-3 py-1 bg-green-600 text-white rounded">Create</button>
+        </div>
+
+        <div class="mb-3">
+          <label class="block text-sm mb-1">Albums (click to view token/QR)</label>
+          <div id="albumsList" class="space-y-2">
+            <!-- populated dynamically -->
+          </div>
+        </div>
+
+        <div class="mb-3">
+          <label class="block text-sm mb-1">Upload photos to selected album</label>
+          <input id="photoFiles" type="file" accept="image/*" multiple class="mb-2"/>
+          <div>
+            <button id="uploadBtn" class="px-3 py-1 bg-blue-600 text-white rounded">Upload & process faces</button>
+          </div>
+          <div id="uploadStatus" class="mt-2 text-sm text-gray-600"></div>
+        </div>
+
+        <hr class="my-3"/>
+
+        <div>
+          <h3 class="font-medium mb-2">Storage status</h3>
+          <div id="stats" class="text-sm text-gray-700"></div>
+          <div class="text-xs text-gray-500 mt-2">Photos & face data are stored locally in your browser (IndexedDB). This is a demo-only setup.</div>
+        </div>
+      </section>
+
+      <!-- Middle column: Event / album viewer -->
+      <section class="bg-white p-4 rounded shadow md:col-span-2">
+        <div id="customerSection" class="customer-tab">
+          <h2 class="font-semibold mb-2">Customer — Open Album</h2>
+
+          <div class="mb-3 flex gap-2">
+            <input id="albumTokenInput" class="flex-1 border rounded px-2 py-1" placeholder="Paste album token (or scan QR with phone camera)"/>
+            <button id="openAlbumBtn" class="px-3 py-1 bg-indigo-600 text-white rounded">Open</button>
+          </div>
+
+          <div id="albumArea" class="hidden">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 id="albumTitle" class="text-lg font-medium"></h3>
+                <div id="albumMeta" class="text-sm text-gray-600"></div>
+              </div>
+              <div>
+                <button id="faceScanBtn" class="px-3 py-1 bg-yellow-500 rounded mr-2">Search by face (camera)</button>
+                <input id="faceUploadInput" type="file" accept="image/*" class="hidden"/>
+                <button id="uploadFaceBtn" class="px-3 py-1 bg-yellow-400 rounded">Upload face photo</button>
+              </div>
+            </div>
+
+            <div id="matchesArea" class="mb-4">
+              <!-- matches appear here -->
+            </div>
+
+            <div>
+              <h4 class="font-medium mb-2">Album photos</h4>
+              <div id="thumbnailsGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <!-- thumbnails -->
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin view of photos and QR display -->
+        <div id="adminViewerArea" class="">
+          <h2 class="font-semibold mb-2">Admin — Albums & Photos Preview</h2>
+          <div id="selectedAlbumView" class="mb-4 hidden">
+            <div class="flex items-start gap-4">
+              <div id="qrBox" class="p-2 bg-white rounded shadow"></div>
+              <div>
+                <div id="selectedAlbumTitle" class="font-medium"></div>
+                <div class="text-sm text-gray-600" id="selectedAlbumMeta"></div>
+                <div class="mt-2">
+                  <button id="downloadAllBtn" class="px-3 py-1 bg-purple-600 text-white rounded">Download selected photo</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="adminPhotoGrid" class="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <!-- admin photo thumbnails -->
+          </div>
+        </div>
+
+      </section>
+    </main>
+
+    <footer class="mt-6 text-sm text-gray-500">
+      Demo stores everything locally in the browser. For real deployment replace with a backend (Node + S3 + Postgres/pgvector).
+    </footer>
+  </div>
+
+<script>
+/* ==========================================================
+   Single-file Photography demo
+   - Uses face-api.js for face detection and embeddings
+   - Stores images + descriptors in IndexedDB (via simple wrapper)
+   - Admin can create events & albums, upload photos
+   - Customer opens album with token and searches by face
+   ========================================================== */
+
+/* -----------------------------
+   Minimal IndexedDB wrapper
+   ----------------------------- */
+const DB_NAME = 'photo_demo_db_v1';
+const DB_VERSION = 1;
+let dbPromise = null;
+
+function openDb() {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (ev) => {
+      const db = ev.target.result;
+      if (!db.objectStoreNames.contains('events')) {
+        db.createObjectStore('events', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('albums')) {
+        db.createObjectStore('albums', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('photos')) {
+        const p = db.createObjectStore('photos', { keyPath: 'id' });
+        p.createIndex('albumId', 'albumId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('faces')) {
+        const f = db.createObjectStore('faces', { keyPath: 'id' });
+        f.createIndex('photoId', 'photoId', { unique: false });
+        f.createIndex('albumId', 'albumId', { unique: false });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = (e) => reject(e);
+  });
+  return dbPromise;
+}
+
+async function put(store, value) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readwrite');
+    const st = tx.objectStore(store);
+    const r = st.put(value);
+    r.onsuccess = () => res(r.result);
+    r.onerror = e => rej(e);
+  });
+}
+
+async function getAll(store, index=null, key=null) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readonly');
+    const st = tx.objectStore(store);
+    let req;
+    if (index && key !== null) {
+      const idx = st.index(index);
+      req = idx.getAll(key);
+    } else {
+      req = st.getAll();
+    }
+    req.onsuccess = () => res(req.result || []);
+    req.onerror = e => rej(e);
+  });
+}
+
+async function getByKey(store, key) {
+  const db = await openDb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, 'readonly');
+    const st = tx.objectStore(store);
+    const req = st.get(key);
+    req.onsuccess = () => res(req.result);
+    req.onerror = e => rej(e);
+  });
+}
+
+/* -----------------------------
+   Utilities
+   ----------------------------- */
+function uid(prefix='id') {
+  return prefix + '_' + ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
+    (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)
+  );
+}
+
+function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
+
+function arrayBufferToBase64(ab) {
+  const bytes = new Uint8Array(ab);
+  let binary = '';
+  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary);
+}
+
+/* -----------------------------
+   Face API model loading
+   ----------------------------- */
+let modelsLoaded = false;
+async function loadFaceModels(statusCallback){
+  if (modelsLoaded) return;
+  const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js/models';
+  if (statusCallback) statusCallback('Loading face models (this may take a moment)...');
+  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+  await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL);
+  await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+  modelsLoaded = true;
+  if (statusCallback) statusCallback('Models loaded.');
+}
+
+/* -----------------------------
+   DOM references & UI logic
+   ----------------------------- */
+const tabAdminBtn = document.getElementById('tab-admin');
+const tabCustomerBtn = document.getElementById('tab-customer');
+const adminSection = document.getElementById('adminSection');
+const customerSection = document.getElementById('customerSection');
+const albumsList = document.getElementById('albumsList');
+const createAlbumBtn = document.getElementById('createAlbumBtn');
+const albumNameInput = document.getElementById('albumName');
+const uploadBtn = document.getElementById('uploadBtn');
+const photoFilesInput = document.getElementById('photoFiles');
+const eventNameInput = document.getElementById('eventName');
+const statsDiv = document.getElementById('stats');
+
+const albumTokenInput = document.getElementById('albumTokenInput');
+const openAlbumBtn = document.getElementById('openAlbumBtn');
+const albumArea = document.getElementById('albumArea');
+const albumTitle = document.getElementById('albumTitle');
+const albumMeta = document.getElementById('albumMeta');
+const thumbnailsGrid = document.getElementById('thumbnailsGrid');
+const matchesArea = document.getElementById('matchesArea');
+const faceScanBtn = document.getElementById('faceScanBtn');
+const faceUploadInput = document.getElementById('faceUploadInput');
+const uploadFaceBtn = document.getElementById('uploadFaceBtn');
+
+const adminPhotoGrid = document.getElementById('adminPhotoGrid');
+const selectedAlbumView = document.getElementById('selectedAlbumView');
+const selectedAlbumTitle = document.getElementById('selectedAlbumTitle');
+const selectedAlbumMeta = document.getElementById('selectedAlbumMeta');
+const qrBox = document.getElementById('qrBox');
+
+let currentSelectedAlbum = null;
+
+tabAdminBtn.addEventListener('click', () => {
+  adminSection.style.display = 'block';
+  document.querySelectorAll('.customer-tab').forEach(n=>n.style.display='none');
+  document.querySelectorAll('.admin-tab').forEach(n=>n.style.display='block');
+});
+tabCustomerBtn.addEventListener('click', () => {
+  document.querySelectorAll('.admin-tab').forEach(n=>n.style.display='none');
+  document.querySelectorAll('.customer-tab').forEach(n=>n.style.display='block');
+});
+
+/* -----------------------------
+   Album creation & listing
+   ----------------------------- */
+createAlbumBtn.addEventListener('click', async () => {
+  const eventName = eventNameInput.value.trim() || 'Untitled event';
+  const albumName = albumNameInput.value.trim() || 'Default album';
+  // create event entry (or reuse)
+  const eventId = uid('evt');
+  const albumId = uid('alb');
+  const token = generateToken(8);
+  const eventObj = { id: eventId, name: eventName, createdAt: new Date().toISOString() };
+  const albumObj = { id: albumId, eventId, name: albumName, token, createdAt: new Date().toISOString() };
+  await put('events', eventObj);
+  await put('albums', albumObj);
+  albumNameInput.value = '';
+  eventNameInput.value = '';
+  await refreshAlbumsList();
+  showSelectedAlbum(albumObj);
+});
+
+function generateToken(length=6){
+  const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  let s = '';
+  for (let i=0;i<length;i++) s += alphabet[Math.floor(Math.random()*alphabet.length)];
+  return s;
+}
+
+async function refreshAlbumsList(){
+  const albums = await getAll('albums');
+  albumsList.innerHTML = '';
+  if (albums.length === 0) albumsList.innerHTML = '<div class="text-sm text-gray-500">No albums yet. Create one above.</div>';
+  for (const a of albums) {
+    const el = document.createElement('div');
+    el.className = 'p-2 border rounded flex items-center justify-between';
+    el.innerHTML = `<div>
+      <div class="font-medium">${a.name}</div>
+      <div class="text-xs text-gray-500">Token: <strong>${a.token}</strong></div>
+    </div>
+    <div class="flex gap-2">
+      <button class="px-2 py-1 text-xs bg-blue-600 text-white rounded view-album" data-id="${a.id}">View</button>
+      <button class="px-2 py-1 text-xs bg-gray-200 rounded copy-token" data-token="${a.token}">Copy</button>
+    </div>`;
+    albumsList.appendChild(el);
+  }
+  // attach listeners
+  document.querySelectorAll('.view-album').forEach(b => b.addEventListener('click', async (ev) => {
+    const id = ev.currentTarget.dataset.id;
+    const album = await getByKey('albums', id);
+    showSelectedAlbum(album);
+  }));
+  document.querySelectorAll('.copy-token').forEach(b => b.addEventListener('click', (ev) => {
+    const t = ev.currentTarget.dataset.token;
+    navigator.clipboard.writeText(t);
+    alert('Token copied: ' + t);
+  }));
+  updateStats();
+}
+
+async function showSelectedAlbum(album) {
+  currentSelectedAlbum = album;
+  selectedAlbumView.classList.remove('hidden');
+  selectedAlbumTitle.textContent = album.name + ' (token: ' + album.token + ')';
+  selectedAlbumMeta.textContent = 'Created: ' + new Date(album.createdAt).toLocaleString();
+  // generate QR
+  qrBox.innerHTML = '';
+  new QRCode(qrBox, {
+    text: window.location.href.split('#')[0] + '?album=' + album.token,
+    width: 140,
+    height: 140
+  });
+  // show photos for this album in admin grid
+  const photos = await getAll('photos', 'albumId', album.id);
+  renderAdminPhotos(photos);
+}
+
+/* -----------------------------
+   Upload photos and detect faces
+   ----------------------------- */
+uploadBtn.addEventListener('click', async () => {
+  const files = photoFilesInput.files;
+  if (!files || files.length === 0) { alert('Select photos to upload'); return; }
+  if (!currentSelectedAlbum) { alert('Click View on an album first'); return; }
+  await loadFaceModels((s)=>{ document.getElementById('uploadStatus').textContent = s; });
+  document.getElementById('uploadStatus').textContent = 'Processing images...';
+  for (const file of files) {
+    const id = uid('ph');
+    // read image to blob/url
+    const blob = file.slice(0, file.size, file.type);
+    const imgUrl = URL.createObjectURL(blob);
+    // create Image element to draw into canvas
+    const img = await loadImage(imgUrl);
+    // optionally resize large images in canvas to limit compute, but keep original blob for download
+    const canvas = document.createElement('canvas');
+    const maxDim = 1200;
+    let scale = 1;
+    if (img.width > maxDim || img.height > maxDim) scale = Math.min(maxDim / img.width, maxDim / img.height);
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    // detect faces and compute descriptors
+    const detections = await faceapi.detectAllFaces(canvas, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptors();
+    // store photo record (we save original blob as base64 to persist in IndexedDB)
+    const ab = await blob.arrayBuffer();
+    const b64 = arrayBufferToBase64(ab);
+    const photoObj = {
+      id,
+      albumId: currentSelectedAlbum.id,
+      filename: file.name,
+      mimeType: file.type,
+      createdAt: new Date().toISOString(),
+      dataB64: b64,
+      width: img.width,
+      height: img.height
+    };
+    await put('photos', photoObj);
+    // store face descriptors
+    for (const [i, det] of detections.entries()) {
+      const faceId = uid('f');
+      const descriptor = Array.from(det.descriptor); // Float32Array -> array
+      const bbox = det.detection.box;
+      const faceObj = {
+        id: faceId,
+        photoId: id,
+        albumId: currentSelectedAlbum.id,
+        bbox: { x: bbox.x, y: bbox.y, w: bbox.width, h: bbox.height },
+        descriptor,
+        createdAt: new Date().toISOString()
+      };
+      await put('faces', faceObj);
+    }
+    document.getElementById('uploadStatus').textContent = `Uploaded ${file.name} — detected ${detections.length} faces`;
+    await sleep(250);
+  }
+  document.getElementById('uploadStatus').textContent = 'Done. Refreshing album view...';
+  await refreshAlbumsList();
+  if (currentSelectedAlbum) showSelectedAlbum(currentSelectedAlbum);
+  photoFilesInput.value = '';
+  await updateStats();
+});
+
+/* -----------------------------
+   Helper: load Image element from URL
+   ----------------------------- */
+function loadImage(url) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error('image load error'));
+    img.src = url;
+  });
+}
+
+/* -----------------------------
+   Rendering admin photo grid
+   ----------------------------- */
+async function renderAdminPhotos(photos) {
+  adminPhotoGrid.innerHTML = '';
+  for (const p of photos) {
+    const item = document.createElement('div');
+    item.className = 'rounded overflow-hidden border';
+    const dataUrl = `data:${p.mimeType};base64,${p.dataB64}`;
+    item.innerHTML = `<div class="w-full h-36 bg-gray-100">
+        <img src="${dataUrl}" alt="${p.filename}" class="thumb w-full h-full object-cover">
+      </div>
+      <div class="p-2 text-xs">
+        <div class="font-medium">${p.filename}</div>
+        <div class="text-gray-500">${new Date(p.createdAt).toLocaleString()}</div>
+        <div class="flex gap-2 mt-2">
+          <button class="px-2 py-1 text-xs bg-blue-600 text-white rounded download-photo" data-id="${p.id}">Download</button>
+        </div>
+      </div>`;
+    adminPhotoGrid.appendChild(item);
+  }
+  document.querySelectorAll('.download-photo').forEach(b => b.addEventListener('click', async (ev) => {
+    const id = ev.currentTarget.dataset.id;
+    const p = await getByKey('photos', id);
+    triggerDownloadFromBase64(p.dataB64, p.mimeType, p.filename);
+  }));
+}
+
+/* -----------------------------
+   Download helper
+   ----------------------------- */
+function triggerDownloadFromBase64(b64, mime, filename){
+  const link = document.createElement('a');
+  link.href = `data:${mime};base64,${b64}`;
+  link.download = filename || 'photo.jpg';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/* -----------------------------
+   Customer: open album & list thumbnails
+   ----------------------------- */
+openAlbumBtn.addEventListener('click', async () => {
+  const token = albumTokenInput.value.trim();
+  if (!token) { alert('Paste the album token (from admin)'); return; }
+  // find album by token
+  const albums = await getAll('albums');
+  const matched = albums.find(a => a.token === token);
+  if (!matched) { alert('Album not found'); return; }
+  // show album area
+  await openAlbum(matched);
+});
+
+async function openAlbum(album){
+  albumArea.classList.remove('hidden');
+  albumTitle.textContent = album.name;
+  albumMeta.textContent = `Token: ${album.token} • Created: ${new Date(album.createdAt).toLocaleString()}`;
+  // show thumbnails (blurred until face search if you like; here we show full)
+  const photos = await getAll('photos', 'albumId', album.id);
+  thumbnailsGrid.innerHTML = '';
+  for (const p of photos) {
+    const container = document.createElement('div');
+    container.className = 'rounded overflow-hidden border';
+    const dataUrl = `data:${p.mimeType};base64,${p.dataB64}`;
+    container.innerHTML = `<div class="w-full h-40 bg-gray-100"><img src="${dataUrl}" class="thumb"></div>
+      <div class="p-2 text-xs">
+        <div class="flex justify-between items-center">
+          <div class="truncate">${p.filename}</div>
+          <button class="px-2 py-0.5 text-xs bg-green-600 text-white rounded download-public" data-id="${p.id}">Download</button>
+        </div>
+      </div>`;
+    thumbnailsGrid.appendChild(container);
+  }
+  document.querySelectorAll('.download-public').forEach(b => b.addEventListener('click', async (ev) => {
+    const id = ev.currentTarget.dataset.id;
+    const p = await getByKey('photos', id);
+    triggerDownloadFromBase64(p.dataB64, p.mimeType, p.filename);
+  }));
+  // store current selected album
+  currentSelectedAlbum = album;
+  matchesArea.innerHTML = '';
+}
+
+/* -----------------------------
+   Face search: camera capture or upload
+   ----------------------------- */
+faceScanBtn.addEventListener('click', async () => {
+  // open camera, capture photo, compute descriptor, run search
+  await loadFaceModels();
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } }).catch(e => { alert('Camera permission denied or not available'); throw e; });
+  // create video overlay
+  const overlay = document.createElement('div');
+  overlay.className = 'fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4';
+  overlay.innerHTML = `
+    <div class="bg-white rounded p-3 max-w-md w-full">
+      <div class="text-sm font-medium mb-2">Scan your face — position it in the box and click Capture</div>
+      <div class="w-full h-64 bg-gray-100 rounded overflow-hidden mb-2 flex items-center justify-center">
+        <video id="faceVideo" autoplay muted playsinline style="width:100%;height:100%;object-fit:cover;border-radius:6px"></video>
+      </div>
+      <div class="flex justify-between">
+        <button id="captureBtn" class="px-3 py-1 bg-blue-600 text-white rounded">Capture</button>
+        <button id="cancelCamBtn" class="px-3 py-1 bg-gray-300 rounded">Cancel</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const video = overlay.querySelector('#faceVideo');
+  video.srcObject = stream;
+  const stopAll = () => { stream.getTracks().forEach(t=>t.stop()); overlay.remove(); };
+  overlay.querySelector('#cancelCamBtn').addEventListener('click', ()=>{ stopAll(); });
+  overlay.querySelector('#captureBtn').addEventListener('click', async () => {
+    // capture frame
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    stopAll();
+    const blob = await new Promise(r=>canvas.toBlob(r,'image/jpeg',0.9));
+    await runFaceSearchOnBlob(blob);
+  });
+});
+
+uploadFaceBtn.addEventListener('click', () => faceUploadInput.click());
+faceUploadInput.addEventListener('change', async (ev) => {
+  const f = ev.target.files?.[0];
+  if (!f) return;
+  await runFaceSearchOnBlob(f);
+  faceUploadInput.value = '';
+});
+
+async function runFaceSearchOnBlob(blob) {
+  if (!currentSelectedAlbum) { alert('Open an album first'); return; }
+  await loadFaceModels();
+  const url = URL.createObjectURL(blob);
+  const img = await loadImage(url);
+  // detect single face and descriptor
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width; canvas.height = img.height;
+  canvas.getContext('2d').drawImage(img,0,0);
+  const detection = await faceapi.detectSingleFace(canvas, new faceapi.TinyFaceDetectorOptions()).withFaceLandmarks().withFaceDescriptor();
+  if (!detection) { alert('No face detected — try a closer/clearer photo'); return; }
+  const queryDescriptor = Array.from(detection.descriptor);
+  // find faces in current album
+  const faces = await getAll('faces', 'albumId', currentSelectedAlbum.id);
+  // compute distances
+  const results = faces.map(f => {
+    return { faceId: f.id, photoId: f.photoId, distance: euclideanDistance(queryDescriptor, f.descriptor) };
+  }).sort((a,b)=>a.distance-b.distance);
+  // show top results with threshold
+  const top = results.slice(0, 30);
+  displayMatches(top);
+}
+
+function euclideanDistance(a,b){
+  let s=0;
+  for (let i=0;i<a.length;i++){
+    const d = a[i]-b[i];
+    s += d*d;
+  }
+  return Math.sqrt(s);
+}
+
+async function displayMatches(results){
+  matchesArea.innerHTML = '<h4 class="font-medium mb-2">Matches</h4>';
+  if (results.length === 0) { matchesArea.innerHTML += '<div class="text-sm text-gray-500">No matches found</div>'; return; }
+  const grid = document.createElement('div');
+  grid.className = 'grid grid-cols-2 md:grid-cols-4 gap-3';
+  for (const r of results) {
+    const photo = await getByKey('photos', r.photoId);
+    const dataUrl = `data:${photo.mimeType};base64,${photo.dataB64}`;
+    const card = document.createElement('div');
+    card.className = 'rounded border overflow-hidden';
+    const conf = (1 - normalizeDistance(r.distance)).toFixed(3); // simple conversion to "similarity"
+    card.innerHTML = `<div class="w-full h-36 bg-gray-100"><img src="${dataUrl}" class="thumb"></div>
+      <div class="p-2 text-xs flex items-center justify-between">
+        <div>${photo.filename}</div>
+        <div><span class="confidence-badge">${(conf*100).toFixed(0)}%</span></div>
+      </div>`;
+    grid.appendChild(card);
+  }
+  matchesArea.appendChild(grid);
+}
+
+/* Convert euclidean distance into a normalized similarity estimate (rough) */
+function normalizeDistance(d) {
+  // typical face descriptor L2 distances: identical ~0.0 to 0.5 good match.
+  // map 0.0 -> 1.0, 0.6 -> 0.0, clamp
+  const max = 0.6;
+  let s = 1 - (d / max);
+  if (s < 0) s = 0;
+  if (s > 1) s = 1;
+  return s;
+}
+
+/* -----------------------------
+   Stats
+   ----------------------------- */
+async function updateStats(){
+  const photos = await getAll('photos');
+  const faces = await getAll('faces');
+  const albums = await getAll('albums');
+  statsDiv.innerHTML = `<div><strong>${photos.length}</strong> photos • <strong>${faces.length}</strong> faces • <strong>${albums.length}</strong> albums</div>`;
+}
+
+/* -----------------------------
+   Init
+   ----------------------------- */
+(async function init(){
+  await openDb();
+  await refreshAlbumsList();
+  await updateStats();
+  // if URL has album param, prefill token
+  const urlParams = new URLSearchParams(window.location.search);
+  const albumParam = urlParams.get('album');
+  if (albumParam) {
+    albumTokenInput.value = albumParam;
+    tabCustomerBtn.click();
+    // automatically open album (attempt)
+    openAlbumBtn.click();
+  }
+})();
+
+</script>
+</body>
+</html>
